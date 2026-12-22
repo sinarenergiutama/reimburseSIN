@@ -1,0 +1,1913 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReimburseAI - Catat Struk Otomatis & Siap Cetak</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- html2pdf.js untuk Save to PDF langsung -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+        @keyframes pulse-border {
+            0%, 100% { border-color: #10b981; }
+            50% { border-color: #6ee7b7; }
+        }
+        .ai-processing {
+            animation: pulse-border 1.5s infinite;
+        }
+        /* Custom scrollbar ringan */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Aturan Khusus Cetak Laporan A4 */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 12mm;
+            }
+            body {
+                background: #ffffff !important;
+                color: #0f172a !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                overflow: visible !important;
+                height: auto !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #printPreviewModal {
+                position: static !important;
+                display: block !important;
+                background: transparent !important;
+                padding: 0 !important;
+                overflow: visible !important;
+            }
+            #printArea {
+                box-shadow: none !important;
+                border: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            .print-page-break {
+                page-break-before: always;
+                break-before: page;
+            }
+            .print-avoid-break {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            /* Filter hitam putih tajam untuk bukti struk saat dicetak */
+            .receipt-bw {
+                filter: grayscale(100%) contrast(108%);
+            }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="no-print bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                    <i data-lucide="receipt" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-slate-900 leading-tight">ReimburseAI</h1>
+                    <p class="text-[11px] font-medium text-slate-500">Catat struk otomatis &amp; laporan siap cetak</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="openNameModalBtn" type="button" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition flex items-center gap-1.5" title="Ubah Nama Pemohon">
+                    <i data-lucide="user" class="w-3.5 h-3.5 text-emerald-600"></i>
+                    <span id="headerUserName" class="max-w-[110px] sm:max-w-[160px] truncate">Nama Pemohon</span>
+                </button>
+                <button id="openApiModalBtn" type="button" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition flex items-center gap-1.5" title="Atur API Key Gemini">
+                    <i data-lucide="key-round" class="w-3.5 h-3.5 text-amber-600"></i>
+                    <span class="hidden sm:inline">API Key</span>
+                </button>
+                <button id="openPrintHeaderBtn" type="button" class="py-2 px-3 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">Pratinjau &amp; Cetak</span>
+                    <span class="sm:hidden">Cetak</span>
+                </button>
+                <div id="authStatus" class="hidden md:flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-full">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="statusDot"></span>
+                    <span id="statusText">Menghubungkan...</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="no-print flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+        <!-- Ringkasan Total -->
+        <section class="bg-gradient-to-r from-emerald-600 to-teal-700 rounded-2xl p-5 sm:p-6 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-emerald-100">Total Reimburse Tercatat</p>
+                <h2 id="totalNominalDisplay" class="text-3xl sm:text-4xl font-extrabold mt-1 tracking-tight">Rp 0</h2>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="bg-white/15 backdrop-blur-sm border border-white/20 rounded-xl px-4 py-2.5">
+                    <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-100">Jumlah Struk</p>
+                    <p id="totalCountDisplay" class="text-lg font-bold">0 Item</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Area Upload & Hasil Ekstraksi -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Kolom Kiri: Upload Foto Struk -->
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="camera" class="w-4 h-4 text-emerald-600"></i>
+                        1. Upload Foto Struk
+                    </h3>
+                    <button id="resetImageBtn" type="button" class="hidden text-xs font-semibold text-rose-600 hover:text-rose-700 transition">
+                        Hapus Foto
+                    </button>
+                </div>
+
+                <!-- Dropzone (Mendukung Banyak Foto Sekaligus) -->
+                <div id="dropzone" class="flex-1 min-h-[240px] border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 hover:bg-slate-100/70 transition flex flex-col items-center justify-center p-4 text-center cursor-pointer relative overflow-hidden">
+                    <input type="file" id="fileInput" accept="image/*" multiple class="hidden">
+                    <div id="uploadPlaceholder" class="flex flex-col items-center">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mb-3">
+                            <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+                        </div>
+                        <p class="text-sm font-semibold text-slate-700">Klik atau seret 1 atau banyak foto struk</p>
+                        <p class="text-xs text-slate-400 mt-1">Bisa pilih sekaligus banyak (JPG, PNG, WEBP)</p>
+                    </div>
+                    <img id="imagePreview" src="" alt="Preview Struk" class="hidden max-h-[260px] w-auto rounded-lg object-contain shadow-sm bg-white">
+                    <div id="multiPreviewContainer" class="hidden w-full grid grid-cols-3 gap-2 max-h-[240px] overflow-y-auto p-1"></div>
+                </div>
+
+                <!-- Tombol Proses AI -->
+                <button id="processAiBtn" type="button" disabled class="mt-4 w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span id="processAiBtnText">Analisis dengan Gemini AI</span>
+                </button>
+            </div>
+
+            <!-- Kolom Kanan: Output Ekstraksi -->
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="scan-line" class="w-4 h-4 text-indigo-600"></i>
+                            <span id="formTitle">2. Hasil Ekstraksi</span>
+                        </h3>
+                        <div class="flex items-center gap-2">
+                            <span id="editModeBadge" class="hidden text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                Mode Edit
+                            </span>
+                            <span id="aiBadge" class="hidden text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                ✓ Diekstrak oleh AI
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Loading Overlay / State -->
+                    <div id="loadingState" class="hidden py-12 flex flex-col items-center justify-center text-center">
+                        <div class="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin mb-3"></div>
+                        <p id="loadingTitle" class="text-sm font-semibold text-slate-700">Gemini sedang membaca struk...</p>
+                        <p id="loadingSubtitle" class="text-xs text-slate-500 mt-1">Mengekstrak Tanggal, Nominal, dan Keterangan</p>
+                    </div>
+
+                    <!-- Form Utama -->
+                    <div id="resultForm" class="space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <!-- Kolom 1: Tanggal -->
+                            <div>
+                                <label for="inputTanggal" class="block text-xs font-semibold text-slate-600 mb-1.5">Tanggal</label>
+                                <input type="date" id="inputTanggal" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition bg-slate-50 focus:bg-white">
+                            </div>
+
+                            <!-- Kolom 2: Kode Transaksi -->
+                            <div>
+                                <label for="inputKodeTransaksi" class="block text-xs font-semibold text-slate-600 mb-1.5">Kode Transaksi</label>
+                                <input type="text" id="inputKodeTransaksi" list="kodeTransaksiOptions" placeholder="Transportasi, ATK, dll" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition bg-slate-50 focus:bg-white">
+                                <datalist id="kodeTransaksiOptions">
+                                    <option value="Transportasi"></option>
+                                    <option value="Konsumsi"></option>
+                                    <option value="ATK"></option>
+                                    <option value="Ekspedisi"></option>
+                                    <option value="Kesehatan"></option>
+                                    <option value="Operasional"></option>
+                                    <option value="Lainnya"></option>
+                                </datalist>
+                            </div>
+
+                            <!-- Kolom 3: Nominal -->
+                            <div>
+                                <label for="inputNominal" class="block text-xs font-semibold text-slate-600 mb-1.5">Nominal (Rp)</label>
+                                <div class="relative">
+                                    <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400">Rp</span>
+                                    <input type="number" id="inputNominal" placeholder="0" min="0" class="w-full rounded-xl border border-slate-300 pl-10 pr-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition bg-slate-50 focus:bg-white">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Kolom 4: Deskripsi -->
+                        <div>
+                            <label for="inputKeterangan" class="block text-xs font-semibold text-slate-600 mb-1.5">Deskripsi</label>
+                            <input type="text" id="inputKeterangan" placeholder="Contoh: Bensin Pertamax - SPBU Pertamina" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition bg-slate-50 focus:bg-white">
+                        </div>
+
+                        <!-- Preview Format Output Ringkas -->
+                        <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 flex items-center justify-between gap-3">
+                            <div class="overflow-hidden">
+                                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Format Copy Cepat</p>
+                                <p id="quickCopyPreview" class="text-xs font-mono text-slate-700 truncate mt-0.5">- | Rp 0 | -</p>
+                            </div>
+                            <button id="copyQuickBtn" type="button" class="shrink-0 p-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-emerald-600 hover:border-emerald-300 transition shadow-sm" title="Salin ke Clipboard">
+                                <i data-lucide="copy" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tombol Aksi Simpan -->
+                <div class="mt-5 pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
+                    <button id="saveBtn" type="button" class="flex-1 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                        <i data-lucide="save" class="w-4 h-4"></i>
+                        <span id="saveBtnText">Simpan ke Daftar</span>
+                    </button>
+                    <button id="clearFormBtn" type="button" class="py-3 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-300 font-medium text-sm transition">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Daftar Catatan Reimburse -->
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Daftar Catatan Reimburse</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Foto struk dikompres otomatis &amp; siap dicetak dalam satu laporan A4</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="loadDemoBtn" type="button" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition flex items-center gap-1.5">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+                        Muat Data Contoh
+                    </button>
+                    <button id="copyRecapBtn" type="button" class="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold transition flex items-center gap-1.5">
+                        <i data-lucide="clipboard-copy" class="w-3.5 h-3.5"></i>
+                        Salin Rekap
+                    </button>
+                    <button id="exportCsvBtn" type="button" class="py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition flex items-center gap-1.5">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        Export CSV
+                    </button>
+                    <button id="openPrintBtn" type="button" class="py-2 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                        Pratinjau &amp; Cetak (PDF)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabel Responsif -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            <th class="py-3.5 px-4 w-12 text-center">No</th>
+                            <th class="py-3.5 px-4 w-28">Tanggal</th>
+                            <th class="py-3.5 px-4 w-32">Kode Transaksi</th>
+                            <th class="py-3.5 px-4 min-w-[200px]">Deskripsi</th>
+                            <th class="py-3.5 px-4 text-right w-32">Nominal</th>
+                            <th class="py-3.5 px-4 text-center w-24">Foto Struk</th>
+                            <th class="py-3.5 px-4 text-center w-24">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="reimburseList" class="divide-y divide-slate-100 text-sm">
+                        <tr>
+                            <td colspan="7" class="py-12 text-center text-slate-400 text-sm">
+                                Belum ada catatan reimburse. Upload foto struk di atas atau klik <strong>Muat Data Contoh</strong>!
+                            </td>
+                        </tr>
+                    </tbody>
+                    <tfoot id="tableFooter" class="hidden bg-slate-50/80 border-t-2 border-slate-200">
+                        <tr>
+                            <td colspan="4" class="py-3.5 px-4 text-right text-xs font-bold uppercase tracking-wider text-slate-600">Total Keseluruhan</td>
+                            <td id="tableTotalNominal" class="py-3.5 px-4 text-right text-sm font-bold text-emerald-700 whitespace-nowrap">Rp 0</td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="no-print py-6 text-center text-xs text-slate-400">
+        ReimburseAI &bull; Powered by Gemini AI
+    </footer>
+
+    <!-- Modal Input Nama Pemohon (Muncul di Awal) -->
+    <div id="nameModal" class="no-print hidden fixed inset-0 z-[55] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-200 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="user-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h4 class="text-base font-bold text-slate-900">Masukkan Nama Pemohon</h4>
+                    <p class="text-xs text-slate-500">Nama ini akan tampil di bagian "Diajukan oleh" saat dicetak.</p>
+                </div>
+            </div>
+            <form id="nameForm" class="p-5 space-y-4">
+                <div>
+                    <label for="applicantNameInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Lengkap</label>
+                    <input type="text" id="applicantNameInput" placeholder="Contoh: Salma Faddhilah Rachim" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50 focus:bg-white">
+                </div>
+                <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+                    Lanjut ke Aplikasi
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Lightbox Foto Struk -->
+    <div id="imageModal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="relative max-w-2xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                    <h4 id="imageModalTitle" class="text-sm font-bold text-slate-900">Foto Bukti Struk</h4>
+                    <p id="imageModalSubtitle" class="text-xs text-slate-500"></p>
+                </div>
+                <button id="closeImageModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 bg-slate-100 flex items-center justify-center max-h-[75vh] overflow-auto">
+                <img id="imageModalImg" src="" alt="Bukti Struk" class="max-h-[68vh] w-auto rounded-lg shadow-sm bg-white">
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pratinjau & Cetak Laporan A4 -->
+    <div id="printPreviewModal" class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm overflow-y-auto p-4 sm:p-6">
+        <!-- Toolbar Pratinjau (hilang saat print) -->
+        <div class="no-print max-w-[210mm] mx-auto mb-4 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-lg flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10">
+            <div class="flex items-center gap-2.5">
+                <i data-lucide="file-text" class="w-5 h-5 text-emerald-400"></i>
+                <div>
+                    <p class="text-sm font-bold leading-tight">Pratinjau Laporan A4</p>
+                    <p class="text-[11px] text-slate-300">Siap dicetak atau disimpan sebagai PDF</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="savePdfBtn" type="button" class="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="file-down" class="w-4 h-4"></i>
+                    <span>Save PDF</span>
+                </button>
+                <button id="saveWordBtn" type="button" class="py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="file-text" class="w-4 h-4"></i>
+                    <span>Save Word</span>
+                </button>
+                <button id="triggerPrintBtn" type="button" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Print</span>
+                </button>
+                <button id="closePrintModalBtn" type="button" class="py-2 px-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold transition flex items-center gap-1">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                    Tutup
+                </button>
+            </div>
+        </div>
+
+        <!-- Lembar A4 yang akan dicetak -->
+        <div id="printArea" class="max-w-[210mm] mx-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 sm:p-10 text-slate-900">
+            <!-- Header Laporan -->
+            <div class="border-b-2 border-slate-900 pb-4 mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                    <h2 class="text-2xl font-extrabold tracking-tight text-slate-900">LAPORAN REIMBURSE</h2>
+                    <div class="text-xs text-slate-600 mt-1.5 space-y-1">
+                        <p>Nama : <span id="printHeaderName" class="font-semibold text-slate-800">-</span></p>
+                        <p class="flex items-center gap-1.5">
+                            <span>Tanggal Pengajuan :</span>
+                            <span id="printDate" class="font-semibold text-slate-800">-</span>
+                            <input type="date" id="printDateInput" class="no-print text-[11px] border border-slate-300 rounded px-1.5 py-0.5 text-slate-700 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500" title="Edit Tanggal Pengajuan">
+                        </p>
+                    </div>
+                </div>
+                <div class="bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-left sm:text-right">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Pengajuan (<span id="printCount">0</span> Transaksi)</p>
+                    <p id="printTotal" class="text-xl font-extrabold text-emerald-700 mt-0.5">Rp 0</p>
+                </div>
+            </div>
+
+            <!-- Tabel Rekap Cetak -->
+            <div class="mb-6">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">A. Ringkasan Transaksi</h3>
+                <table class="w-full text-left border-collapse border border-slate-300 text-xs">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-800">
+                            <th class="border border-slate-300 py-2 px-2.5 text-center w-9">No</th>
+                            <th class="border border-slate-300 py-2 px-2.5 w-24">Tanggal</th>
+                            <th class="border border-slate-300 py-2 px-2.5 w-28">Kode Transaksi</th>
+                            <th class="border border-slate-300 py-2 px-2.5">Deskripsi</th>
+                            <th class="border border-slate-300 py-2 px-2.5 text-right w-28">Nominal</th>
+                        </tr>
+                    </thead>
+                    <tbody id="printTableBody"></tbody>
+                    <tfoot>
+                        <tr class="bg-slate-50 font-bold text-slate-900">
+                            <td colspan="4" class="border border-slate-300 py-2 px-2.5 text-right uppercase tracking-wider">Total Keseluruhan</td>
+                            <td id="printTableTotal" class="border border-slate-300 py-2 px-2.5 text-right text-emerald-700 whitespace-nowrap">Rp 0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <!-- Rekap Total per Kode Transaksi -->
+            <div id="printCategorySummarySection" class="mb-6 print-avoid-break">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">Rekap per Kode Transaksi</h3>
+                <table class="w-full sm:w-2/3 text-left border-collapse border border-slate-300 text-xs">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-800">
+                            <th class="border border-slate-300 py-1.5 px-2.5">Kode Transaksi</th>
+                            <th class="border border-slate-300 py-1.5 px-2.5 text-center w-24">Jumlah</th>
+                            <th class="border border-slate-300 py-1.5 px-2.5 text-right w-32">Total Nominal</th>
+                        </tr>
+                    </thead>
+                    <tbody id="printCategorySummaryBody"></tbody>
+                </table>
+            </div>
+
+            <!-- Kolom Tanda Tangan (Hanya Pemohon - Manual) -->
+            <div class="flex justify-end mt-10 pt-4 text-center text-xs print-avoid-break">
+                <div class="w-48">
+                    <p class="text-slate-600 mb-14">Diajukan oleh,</p>
+                    <div class="border-b border-slate-400 w-44 mx-auto"></div>
+                    <p id="printApplicantName" class="font-bold text-slate-800 mt-1.5">Pemohon</p>
+                </div>
+            </div>
+
+            <!-- Halaman 2: Lampiran Foto Bukti Struk (Auto Next Page) -->
+            <div class="html2pdf__page-break"></div>
+            <div id="printAttachmentsSection" class="hidden print-page-break mt-8 pt-6 border-t-2 border-dashed border-slate-300">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3">B. Lampiran Bukti Struk</h3>
+                <div id="printAttachmentsGrid" class="flex flex-wrap items-start justify-start gap-2 bg-white"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pengaturan API Key Gemini -->
+    <div id="apiModal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center">
+                        <i data-lucide="key-round" class="w-4 h-4"></i>
+                    </div>
+                    <h4 class="text-sm font-bold text-slate-900">Pengaturan Gemini API Key</h4>
+                </div>
+                <button id="closeApiModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4">
+                <p class="text-xs text-slate-600 leading-relaxed">
+                    Jika aplikasi ini di-publish (Netlify / GitHub Pages), masukkan API Key Gemini Anda agar fitur ekstraksi foto struk otomatis berjalan. Key hanya disimpan di browser ini (<code>localStorage</code>).
+                </p>
+                <div>
+                    <label for="apiKeyInput" class="block text-xs font-semibold text-slate-700 mb-1.5">Gemini API Key</label>
+                    <input type="password" id="apiKeyInput" placeholder="AIzaSy..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 bg-slate-50 focus:bg-white">
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline mt-1.5">
+                        Dapatkan API Key gratis di Google AI Studio
+                        <i data-lucide="external-link" class="w-3 h-3"></i>
+                    </a>
+                </div>
+                <div class="flex gap-2 pt-1">
+                    <button id="saveApiKeyBtn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+                        Simpan API Key
+                    </button>
+                    <button id="clearApiKeyBtn" type="button" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition">
+                        Hapus
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifikasi -->
+    <div id="toastContainer" class="no-print fixed bottom-5 right-5 z-[60] flex flex-col gap-2"></div>
+
+    <!-- Script Utama (Firebase + Gemini API + UI Logic) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Konfigurasi Global ---
+        const API_KEY_STORAGE = 'reimburse_ai_gemini_key';
+        let apiKey = localStorage.getItem(API_KEY_STORAGE) || "";
+        let applicantName = "";
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-reimburse-app';
+
+        // --- State Aplikasi ---
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let unsubscribeSnapshot = null;
+        let currentImageBase64 = null;
+        let currentImageDataUrl = null;
+        let currentImageMime = "image/jpeg";
+        let selectedImages = [];
+        let editingId = null;
+        let records = [];
+
+        // --- Referensi Elemen DOM ---
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+
+        const nameModal = document.getElementById('nameModal');
+        const nameForm = document.getElementById('nameForm');
+        const applicantNameInput = document.getElementById('applicantNameInput');
+        const openNameModalBtn = document.getElementById('openNameModalBtn');
+        const headerUserName = document.getElementById('headerUserName');
+        const printApplicantName = document.getElementById('printApplicantName');
+
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('fileInput');
+        const uploadPlaceholder = document.getElementById('uploadPlaceholder');
+        const imagePreview = document.getElementById('imagePreview');
+        const multiPreviewContainer = document.getElementById('multiPreviewContainer');
+        const resetImageBtn = document.getElementById('resetImageBtn');
+        const processAiBtn = document.getElementById('processAiBtn');
+        const processAiBtnText = document.getElementById('processAiBtnText');
+
+        const loadingState = document.getElementById('loadingState');
+        const loadingTitle = document.getElementById('loadingTitle');
+        const loadingSubtitle = document.getElementById('loadingSubtitle');
+        const resultForm = document.getElementById('resultForm');
+        const aiBadge = document.getElementById('aiBadge');
+        const editModeBadge = document.getElementById('editModeBadge');
+        const formTitle = document.getElementById('formTitle');
+
+        const inputTanggal = document.getElementById('inputTanggal');
+        const inputKodeTransaksi = document.getElementById('inputKodeTransaksi');
+        const inputNominal = document.getElementById('inputNominal');
+        const inputKeterangan = document.getElementById('inputKeterangan');
+        const quickCopyPreview = document.getElementById('quickCopyPreview');
+        const copyQuickBtn = document.getElementById('copyQuickBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const saveBtnText = document.getElementById('saveBtnText');
+        const clearFormBtn = document.getElementById('clearFormBtn');
+
+        const reimburseList = document.getElementById('reimburseList');
+        const tableFooter = document.getElementById('tableFooter');
+        const tableTotalNominal = document.getElementById('tableTotalNominal');
+        const totalNominalDisplay = document.getElementById('totalNominalDisplay');
+        const totalCountDisplay = document.getElementById('totalCountDisplay');
+        const loadDemoBtn = document.getElementById('loadDemoBtn');
+        const copyRecapBtn = document.getElementById('copyRecapBtn');
+        const exportCsvBtn = document.getElementById('exportCsvBtn');
+        const openPrintBtn = document.getElementById('openPrintBtn');
+        const openPrintHeaderBtn = document.getElementById('openPrintHeaderBtn');
+
+        // Modal Lightbox
+        const imageModal = document.getElementById('imageModal');
+        const imageModalImg = document.getElementById('imageModalImg');
+        const imageModalTitle = document.getElementById('imageModalTitle');
+        const imageModalSubtitle = document.getElementById('imageModalSubtitle');
+        // --- Sinkronisasi Nama Pemohon (Online per Nama) ---
+        function getApplicantCollectionName() {
+            const slug = (applicantName || 'umum')
+                .toLowerCase()
+                .trim()
+                .replace(/[^a-z0-9]+/g, '_')
+                .replace(/^_+|_+$/g, '') || 'umum';
+            return `reimburse_${slug}`;
+        }
+
+        function subscribeToUserRecords() {
+            if (!db || !currentUser || !applicantName.trim()) return;
+            if (unsubscribeSnapshot) {
+                unsubscribeSnapshot();
+                unsubscribeSnapshot = null;
+            }
+            const colName = getApplicantCollectionName();
+            const colRef = collection(db, 'artifacts', appId, 'public', 'data', colName);
+            unsubscribeSnapshot = onSnapshot(colRef, (snapshot) => {
+                records = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                records.sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+                renderTable();
+            }, (error) => {
+                console.error('Firestore error:', error);
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                statusText.textContent = 'Gagal Sinkron';
+            });
+        }
+
+        function applyApplicantName() {
+            const display = applicantName.trim() || 'Pemohon';
+            headerUserName.textContent = applicantName.trim() || 'Isi Nama';
+            printApplicantName.textContent = display;
+        }
+
+        function initApplicantName() {
+            applyApplicantName();
+            applicantNameInput.value = '';
+            nameModal.classList.remove('hidden');
+            setTimeout(() => applicantNameInput.focus(), 100);
+        }
+
+        nameForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const nameVal = applicantNameInput.value.trim();
+            if (!nameVal) {
+                applicantNameInput.focus();
+                return;
+            }
+            applicantName = nameVal;
+            applyApplicantName();
+            nameModal.classList.add('hidden');
+            subscribeToUserRecords();
+            showToast(`Halo, ${applicantName}! Data Anda tersimpan online.`);
+        });
+
+        openNameModalBtn.addEventListener('click', () => {
+            applicantNameInput.value = applicantName;
+            nameModal.classList.remove('hidden');
+            setTimeout(() => applicantNameInput.focus(), 100);
+        });
+
+        // --- Helper Format & Utilitas ---
+        function formatRupiah(num) {
+            const val = Number(num) || 0;
+            return 'Rp ' + val.toLocaleString('id-ID');
+        }
+
+        function formatTanggalIndo(isoDate) {
+            if (!isoDate) return '-';
+            const parts = isoDate.split('-');
+            if (parts.length !== 3) return isoDate;
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            if (isNaN(d.getTime())) return isoDate;
+            return d.toLocaleDateString('id-ID', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric'
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(message, type = 'success') {
+            const el = document.createElement('div');
+            const bgClass = type === 'error'
+                ? 'bg-rose-600 text-white'
+                : type === 'info'
+                    ? 'bg-slate-800 text-white'
+                    : 'bg-emerald-600 text-white';
+            el.className = `${bgClass} px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 transition-opacity duration-300`;
+            el.textContent = message;
+            toastContainer.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3000);
+        }
+
+        async function fetchWithRetry(url, options, retries = 3, delay = 1000) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const res = await fetch(url, options);
+                    if (res.ok) return res;
+                    if (res.status !== 429 && res.status < 500) {
+                        throw new Error(`HTTP ${res.status}`);
+                    }
+                } catch (err) {
+                    if (i === retries - 1) throw err;
+                }
+                await new Promise(r => setTimeout(r, delay * Math.pow(2, i)));
+            }
+            throw new Error('Permintaan gagal setelah beberapa kali percobaan.');
+        }
+
+        // Set default tanggal hari ini
+        inputTanggal.valueAsDate = new Date();
+        updateQuickCopyPreview();
+
+        // --- Inisialisasi Firebase ---
+        async function initFirebase() {
+            try {
+                if (typeof __firebase_config === 'undefined') {
+                    statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                    statusText.textContent = 'Mode Lokal';
+                    return;
+                }
+
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                currentUser = auth.currentUser;
+                if (!currentUser) return;
+
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                statusText.textContent = 'Online (Cloud)';
+
+                if (applicantName.trim()) {
+                    subscribeToUserRecords();
+                }
+            } catch (err) {
+                console.error('Init Firebase error:', err);
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                statusText.textContent = 'Mode Lokal';
+            }
+        }
+
+        // --- Update Preview Copy Cepat ---
+        function updateQuickCopyPreview() {
+            const tgl = inputTanggal.value ? formatTanggalIndo(inputTanggal.value) : '-';
+            const nom = formatRupiah(inputNominal.value || 0);
+            const ket = inputKeterangan.value.trim() || '-';
+            quickCopyPreview.textContent = `${tgl} | ${nom} | ${ket}`;
+        }
+
+        inputTanggal.addEventListener('input', updateQuickCopyPreview);
+        inputNominal.addEventListener('input', updateQuickCopyPreview);
+        inputKeterangan.addEventListener('input', updateQuickCopyPreview);
+
+        // --- Helper Copy Text ---
+        function copyToClipboard(text, successMsg = 'Disalin ke clipboard!') {
+            const temp = document.createElement('textarea');
+            temp.value = text;
+            temp.style.position = 'fixed';
+            temp.style.opacity = '0';
+            document.body.appendChild(temp);
+            temp.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg);
+            } catch (err) {
+                showToast('Gagal menyalin teks.', 'error');
+            }
+            document.body.removeChild(temp);
+        }
+
+        copyQuickBtn.addEventListener('click', () => {
+            copyToClipboard(quickCopyPreview.textContent, 'Format ringkas disalin!');
+        });
+
+        // --- Helper Kompresi Gambar (Canvas) ---
+        function compressImage(file, maxDimension = 800, quality = 0.7) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onerror = () => reject(new Error('File gambar tidak valid.'));
+                    img.onload = () => {
+                        let { width, height } = img;
+                        if (width > maxDimension || height > maxDimension) {
+                            if (width > height) {
+                                height = Math.round((height * maxDimension) / width);
+                                width = maxDimension;
+                            } else {
+                                width = Math.round((width * maxDimension) / height);
+                                height = maxDimension;
+                            }
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, width, height);
+                        ctx.drawImage(img, 0, 0, width, height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- Penanganan Upload & Drag-and-Drop Banyak Gambar ---
+        async function handleFiles(fileList) {
+            const validFiles = Array.from(fileList || []).filter(f => f && f.type.startsWith('image/'));
+            if (validFiles.length === 0) {
+                showToast('Mohon pilih file gambar (JPG, PNG, WEBP).', 'error');
+                return;
+            }
+            try {
+                selectedImages = [];
+                for (const file of validFiles) {
+                    const compressedDataUrl = await compressImage(file, 800, 0.7);
+                    selectedImages.push({
+                        name: file.name,
+                        dataUrl: compressedDataUrl,
+                        base64: compressedDataUrl.split(',')[1],
+                        mime: 'image/jpeg'
+                    });
+                }
+
+                uploadPlaceholder.classList.add('hidden');
+                resetImageBtn.classList.remove('hidden');
+                processAiBtn.disabled = false;
+                aiBadge.classList.add('hidden');
+
+                if (selectedImages.length === 1) {
+                    currentImageDataUrl = selectedImages[0].dataUrl;
+                    currentImageBase64 = selectedImages[0].base64;
+                    currentImageMime = selectedImages[0].mime;
+
+                    imagePreview.src = selectedImages[0].dataUrl;
+                    imagePreview.classList.remove('hidden');
+                    multiPreviewContainer.classList.add('hidden');
+                    processAiBtnText.textContent = 'Analisis dengan Gemini AI';
+                } else {
+                    currentImageDataUrl = null;
+                    currentImageBase64 = null;
+
+                    imagePreview.classList.add('hidden');
+                    multiPreviewContainer.innerHTML = selectedImages.map((img, i) => `
+                        <div class="relative rounded-lg overflow-hidden border border-slate-200 bg-white aspect-[3/4] shadow-sm">
+                            <img src="${img.dataUrl}" alt="Struk ${i + 1}" class="w-full h-full object-cover">
+                            <span class="absolute top-1 left-1 bg-slate-900/70 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">#${i + 1}</span>
+                        </div>
+                    `).join('');
+                    multiPreviewContainer.classList.remove('hidden');
+                    processAiBtnText.textContent = `Analisis ${selectedImages.length} Foto & Simpan Otomatis`;
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal memproses gambar. Coba foto lain.', 'error');
+            }
+        }
+
+        dropzone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleFiles(e.target.files);
+            }
+        });
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('border-emerald-500', 'bg-emerald-50/50');
+        });
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('border-emerald-500', 'bg-emerald-50/50');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('border-emerald-500', 'bg-emerald-50/50');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleFiles(e.dataTransfer.files);
+            }
+        });
+
+        resetImageBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            resetImageState();
+        });
+
+        function resetImageState() {
+            currentImageBase64 = null;
+            currentImageDataUrl = null;
+            selectedImages = [];
+            fileInput.value = '';
+            imagePreview.src = '';
+            imagePreview.classList.add('hidden');
+            multiPreviewContainer.innerHTML = '';
+            multiPreviewContainer.classList.add('hidden');
+            uploadPlaceholder.classList.remove('hidden');
+            resetImageBtn.classList.add('hidden');
+            processAiBtn.disabled = true;
+            processAiBtnText.textContent = 'Analisis dengan Gemini AI';
+            aiBadge.classList.add('hidden');
+        }
+
+        // --- Reset Form ---
+        function resetForm() {
+            editingId = null;
+            inputTanggal.valueAsDate = new Date();
+            inputKodeTransaksi.value = '';
+            inputNominal.value = '';
+            inputKeterangan.value = '';
+            aiBadge.classList.add('hidden');
+            editModeBadge.classList.add('hidden');
+            formTitle.textContent = '2. Hasil Ekstraksi';
+            saveBtnText.textContent = 'Simpan ke Daftar';
+            resetImageState();
+            updateQuickCopyPreview();
+        }
+
+        clearFormBtn.addEventListener('click', resetForm);
+
+        // --- Fungsi Helper Analisis 1 Struk dengan Gemini AI ---
+        function normalizeReceiptDate(rawDate) {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const currentYear = new Date().getFullYear();
+            if (!rawDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(rawDate).trim())) {
+                return todayIso;
+            }
+            const cleanDate = String(rawDate).trim();
+            const year = Number(cleanDate.slice(0, 4));
+            if (isNaN(year) || year < currentYear - 1 || year > currentYear + 1) {
+                return todayIso;
+            }
+            return cleanDate;
+        }
+
+        async function analyzeReceiptWithGemini(base64, mimeType) {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const prompt = `Hari ini adalah tanggal ${todayIso}.
+Analisis foto struk/nota/kuitansi ini dan ekstrak 4 informasi berikut dalam Bahasa Indonesia:
+1. tanggal: tanggal transaksi dalam format YYYY-MM-DD. PENTING: jika di struk TIDAK ADA tanggal atau tahun tidak tertulis/tidak terbaca, WAJIB gunakan tanggal hari ini yaitu "${todayIso}" (JANGAN menebak tahun lama seperti 2023/2024/2025).
+2. kodeTransaksi: kategori/kode transaksi yang paling sesuai dari pilihan berikut: "Transportasi" (bensin, tol, parkir, ojol, taksi), "Konsumsi" (makan, minum, resto, kopi), "ATK" (alat tulis kantor, kertas, pulpen, percetakan), "Ekspedisi" (pengiriman paket, kurir, ongkir), "Kesehatan" (obat, apotek, klinik), "Operasional", atau "Lainnya".
+3. nominal: angka total pembayaran akhir saja (bilangan bulat tanpa titik, koma, atau simbol Rp).
+4. keterangan: ringkasan singkat nama keperluan dan nama toko/merchant (contoh: "Bensin Pertamax - SPBU Pertamina" atau "Makan siang - Warung Sederhana").`;
+
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: prompt },
+                        {
+                            inlineData: {
+                                mimeType: mimeType,
+                                data: base64
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            tanggal: { type: "STRING" },
+                            kodeTransaksi: { type: "STRING" },
+                            nominal: { type: "NUMBER" },
+                            keterangan: { type: "STRING" }
+                        },
+                        required: ["tanggal", "nominal", "keterangan"]
+                    }
+                }
+            };
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            const response = await fetchWithRetry(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) throw new Error("Tidak ada respon teks dari Gemini.");
+            const parsed = JSON.parse(text);
+            parsed.tanggal = normalizeReceiptDate(parsed.tanggal);
+            return parsed;
+        }
+
+        // --- Ekstraksi Struk dengan Gemini AI (Mendukung 1 Foto atau Banyak Foto Sekaligus) ---
+        processAiBtn.addEventListener('click', async () => {
+            if (selectedImages.length === 0 && !currentImageBase64) {
+                showToast('Silakan upload foto struk terlebih dahulu.', 'error');
+                return;
+            }
+
+            loadingState.classList.remove('hidden');
+            resultForm.classList.add('hidden');
+            dropzone.classList.add('ai-processing');
+            processAiBtn.disabled = true;
+
+            // Jika memilih lebih dari 1 foto: proses semua dan langsung simpan ke daftar
+            if (selectedImages.length > 1) {
+                let successCount = 0;
+                const totalFiles = selectedImages.length;
+
+                for (let i = 0; i < totalFiles; i++) {
+                    const imgObj = selectedImages[i];
+                    loadingTitle.textContent = `Menganalisis foto ${i + 1} dari ${totalFiles}...`;
+                    loadingSubtitle.textContent = `Mengekstrak Tanggal, Nominal, dan Keterangan lalu menyimpan otomatis`;
+
+                    try {
+                        const parsed = await analyzeReceiptWithGemini(imgObj.base64, imgObj.mime);
+                        const newItem = {
+                            tanggal: parsed.tanggal || new Date().toISOString().slice(0, 10),
+                            kodeTransaksi: parsed.kodeTransaksi || '',
+                            nominal: Math.round(parsed.nominal || 0),
+                            keterangan: parsed.keterangan || `Struk #${i + 1}`,
+                            imageDataUrl: imgObj.dataUrl,
+                            createdAt: Date.now() + i
+                        };
+
+                        if (currentUser && db) {
+                            const colRef = collection(db, 'artifacts', appId, 'public', 'data', getApplicantCollectionName());
+                            await addDoc(colRef, newItem);
+                        } else {
+                            records.push({ id: 'local-' + Date.now() + '-' + i, ...newItem });
+                        }
+                        successCount++;
+                    } catch (err) {
+                        console.error(`Gagal menganalisis foto ${i + 1}:`, err);
+                    }
+                }
+
+                if (!currentUser || !db) {
+                    records.sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+                    renderTable();
+                }
+
+                loadingState.classList.add('hidden');
+                resultForm.classList.remove('hidden');
+                dropzone.classList.remove('ai-processing');
+                loadingTitle.textContent = 'Gemini sedang membaca struk...';
+                loadingSubtitle.textContent = 'Mengekstrak Tanggal, Nominal, dan Keterangan';
+                resetImageState();
+
+                if (successCount > 0) {
+                    showToast(`${successCount} dari ${totalFiles} struk berhasil dianalisis & disimpan!`);
+                } else {
+                    showToast('Gagal menganalisis foto struk.', 'error');
+                }
+                return;
+            }
+
+            // Jika hanya 1 foto: isi ke form agar bisa direview dulu
+            loadingTitle.textContent = 'Gemini sedang membaca struk...';
+            loadingSubtitle.textContent = 'Mengekstrak Tanggal, Nominal, dan Keterangan';
+
+            try {
+                const base64ToUse = selectedImages[0]?.base64 || currentImageBase64;
+                const mimeToUse = selectedImages[0]?.mime || currentImageMime;
+                const parsed = await analyzeReceiptWithGemini(base64ToUse, mimeToUse);
+
+                if (parsed.tanggal) inputTanggal.value = parsed.tanggal;
+                if (parsed.kodeTransaksi !== undefined) inputKodeTransaksi.value = parsed.kodeTransaksi;
+                if (parsed.nominal !== undefined) inputNominal.value = Math.round(parsed.nominal);
+                if (parsed.keterangan) inputKeterangan.value = parsed.keterangan;
+
+                aiBadge.classList.remove('hidden');
+                updateQuickCopyPreview();
+                showToast('Struk berhasil diekstrak oleh Gemini!');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal menganalisis struk. Coba foto ulang atau isi manual.', 'error');
+            } finally {
+                loadingState.classList.add('hidden');
+                resultForm.classList.remove('hidden');
+                dropzone.classList.remove('ai-processing');
+                processAiBtn.disabled = false;
+            }
+        });
+
+        // --- Generator Struk SVG Realistis untuk Data Contoh ---
+        function createReceiptSvgDataUrl({ merchant, address, date, items, total, code }) {
+            const itemsSvg = items.map((it, idx) => `
+                <text x="16" y="${128 + idx * 20}" font-family="monospace" font-size="11" fill="#1e293b">${it.name}</text>
+                <text x="244" y="${128 + idx * 20}" font-family="monospace" font-size="11" fill="#0f172a" text-anchor="end">${it.price}</text>
+            `).join('');
+            const dividerY = 128 + items.length * 20 + 6;
+            const totalY = dividerY + 24;
+            const svgHeight = totalY + 64;
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="${svgHeight}" viewBox="0 0 260 ${svgHeight}">
+                <rect width="260" height="${svgHeight}" fill="#f8fafc"/>
+                <rect x="6" y="6" width="248" height="${svgHeight - 12}" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+                <text x="130" y="34" font-family="sans-serif" font-size="13" font-weight="bold" fill="#0f172a" text-anchor="middle">${merchant}</text>
+                <text x="130" y="50" font-family="sans-serif" font-size="9.5" fill="#64748b" text-anchor="middle">${address}</text>
+                <line x1="16" y1="62" x2="244" y2="62" stroke="#94a3b8" stroke-dasharray="3,3"/>
+                <text x="16" y="80" font-family="monospace" font-size="10" fill="#475569">Tgl: ${date}</text>
+                <text x="244" y="80" font-family="monospace" font-size="10" fill="#475569" text-anchor="end">#${code}</text>
+                <line x1="16" y1="92" x2="244" y2="92" stroke="#cbd5e1"/>
+                <text x="16" y="108" font-family="monospace" font-size="10" font-weight="bold" fill="#334155">ITEM</text>
+                <text x="244" y="108" font-family="monospace" font-size="10" font-weight="bold" fill="#334155" text-anchor="end">HARGA</text>
+                ${itemsSvg}
+                <line x1="16" y1="${dividerY}" x2="244" y2="${dividerY}" stroke="#0f172a" stroke-dasharray="4,2"/>
+                <text x="16" y="${totalY}" font-family="sans-serif" font-size="12" font-weight="bold" fill="#0f172a">TOTAL</text>
+                <text x="244" y="${totalY}" font-family="sans-serif" font-size="13" font-weight="bold" fill="#047857" text-anchor="end">${total}</text>
+                <text x="130" y="${totalY + 28}" font-family="sans-serif" font-size="9" fill="#94a3b8" text-anchor="middle">Terima Kasih - Bukti Pembayaran Sah</text>
+            </svg>`;
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        }
+
+        // --- Muat 3 Data Contoh Realistis ---
+        async function loadSampleData() {
+            const demoItems = [
+                {
+                    tanggal: "2026-12-14",
+                    kodeTransaksi: "Transportasi",
+                    keterangan: "Bensin Pertamax - SPBU Pertamina",
+                    nominal: 140975,
+                    imageDataUrl: createReceiptSvgDataUrl({
+                        merchant: "SPBU PERTAMINA 31.129",
+                        address: "Jl. Gatot Subroto, Jakarta Selatan",
+                        date: "14/12/2026",
+                        code: "STR-101",
+                        items: [
+                            { name: "Pertamax 10.5 L @12.950", price: "135.975" },
+                            { name: "Parkir Area SPBU", price: "5.000" }
+                        ],
+                        total: "Rp 140.975"
+                    }),
+                    createdAt: Date.now() - 3000
+                },
+                {
+                    tanggal: "2026-12-15",
+                    kodeTransaksi: "Konsumsi",
+                    keterangan: "Makan Siang Klien - Warung Sederhana",
+                    nominal: 94600,
+                    imageDataUrl: createReceiptSvgDataUrl({
+                        merchant: "WARUNG SEDERHANA",
+                        address: "Jl. Sudirman Kav. 21, Jakarta",
+                        date: "15/12/2026",
+                        code: "STR-102",
+                        items: [
+                            { name: "2x Nasi Ayam Pop", price: "70.000" },
+                            { name: "2x Es Teh Manis", price: "16.000" },
+                            { name: "PB1 / Pajak 10%", price: "8.600" }
+                        ],
+                        total: "Rp 94.600"
+                    }),
+                    createdAt: Date.now() - 2000
+                },
+                {
+                    tanggal: "2026-12-16",
+                    kodeTransaksi: "ATK",
+                    keterangan: "Alat Tulis Kantor - Gramedia",
+                    nominal: 83000,
+                    imageDataUrl: createReceiptSvgDataUrl({
+                        merchant: "GRAMEDIA BOOKSTORE",
+                        address: "Grand Indonesia, Jakarta Pusat",
+                        date: "16/12/2026",
+                        code: "STR-103",
+                        items: [
+                            { name: "Pulpen Gel (1 Box)", price: "45.000" },
+                            { name: "Buku Catatan A5 Hard", price: "38.000" }
+                        ],
+                        total: "Rp 83.000"
+                    }),
+                    createdAt: Date.now() - 1000
+                }
+            ];
+
+            loadDemoBtn.disabled = true;
+            try {
+                if (currentUser && db) {
+                    const colRef = collection(db, 'artifacts', appId, 'public', 'data', getApplicantCollectionName());
+                    for (const item of demoItems) {
+                        await addDoc(colRef, item);
+                    }
+                } else {
+                    demoItems.forEach((item, idx) => {
+                        records.push({ id: 'demo-' + Date.now() + '-' + idx, ...item });
+                    });
+                    records.sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+                    renderTable();
+                }
+                showToast('3 data contoh dengan foto struk berhasil dimuat!');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal memuat data contoh.', 'error');
+            } finally {
+                loadDemoBtn.disabled = false;
+            }
+        }
+
+        loadDemoBtn.addEventListener('click', loadSampleData);
+
+        // --- Render Tabel & Ringkasan Total ---
+        function renderTable() {
+            let total = 0;
+            records.forEach(item => {
+                total += Number(item.nominal) || 0;
+            });
+
+            totalNominalDisplay.textContent = formatRupiah(total);
+            tableTotalNominal.textContent = formatRupiah(total);
+            totalCountDisplay.textContent = `${records.length} Item`;
+
+            if (records.length === 0) {
+                tableFooter.classList.add('hidden');
+                reimburseList.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-12 text-center text-slate-400 text-sm">
+                            Belum ada catatan reimburse. Upload foto struk di atas atau klik <strong>Muat Data Contoh</strong>!
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tableFooter.classList.remove('hidden');
+            reimburseList.innerHTML = records.map((item, idx) => {
+                const thumbHtml = item.imageDataUrl
+                    ? `<button type="button" onclick="window.viewImage('${item.id}')" class="group relative inline-flex items-center justify-center rounded-lg overflow-hidden border border-slate-200 hover:border-indigo-400 shadow-sm transition">
+                            <img src="${item.imageDataUrl}" alt="Struk #${idx + 1}" class="w-11 h-12 object-cover bg-white">
+                            <span class="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-bold transition">Lihat</span>
+                       </button>`
+                    : `<span class="text-[11px] text-slate-400 italic">Tanpa foto</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition align-middle">
+                        <td class="py-3.5 px-4 text-center text-slate-500 font-semibold">${idx + 1}</td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <input type="date" value="${escapeHtml(item.tanggal || '')}" onchange="window.updateRecordDate('${item.id}', this.value)" title="Klik untuk ganti tanggal manual" class="rounded-lg border border-slate-200 hover:border-emerald-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 px-2 py-1 text-xs font-medium text-slate-700 bg-slate-50 focus:bg-white transition cursor-pointer">
+                        </td>
+                        <td class="py-3.5 px-4 text-slate-600 font-mono text-xs">${escapeHtml(item.kodeTransaksi || '-')}</td>
+                        <td class="py-3.5 px-4 text-slate-900 font-semibold">${escapeHtml(item.keterangan)}</td>
+                        <td class="py-3.5 px-4 text-right font-bold text-emerald-700 whitespace-nowrap">${formatRupiah(item.nominal)}</td>
+                        <td class="py-3.5 px-4 text-center">${thumbHtml}</td>
+                        <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                                <button type="button" onclick="window.editRecord('${item.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition" title="Edit">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button" onclick="window.deleteRecord('${item.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Hapus">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // --- Simpan / Perbarui Data ---
+        saveBtn.addEventListener('click', async () => {
+            const tanggal = inputTanggal.value;
+            const kodeTransaksi = inputKodeTransaksi.value.trim();
+            const nominal = Number(inputNominal.value);
+            const keterangan = inputKeterangan.value.trim();
+
+            if (!tanggal || !nominal || nominal <= 0 || !keterangan) {
+                showToast('Pastikan Tanggal, Nominal, dan Deskripsi sudah terisi.', 'error');
+                return;
+            }
+
+            const payloadData = {
+                tanggal,
+                kodeTransaksi,
+                nominal,
+                keterangan,
+                ...(currentImageDataUrl ? { imageDataUrl: currentImageDataUrl } : {})
+            };
+
+            saveBtn.disabled = true;
+            try {
+                if (editingId) {
+                    if (currentUser && db && !editingId.startsWith('local-') && !editingId.startsWith('demo-')) {
+                        const docRef = doc(db, 'artifacts', appId, 'public', 'data', getApplicantCollectionName(), editingId);
+                        await updateDoc(docRef, payloadData);
+                    } else {
+                        const idx = records.findIndex(r => r.id === editingId);
+                        if (idx !== -1) {
+                            records[idx] = { ...records[idx], ...payloadData };
+                            renderTable();
+                        }
+                    }
+                    showToast('Catatan reimburse berhasil diperbarui!');
+                } else {
+                    const newItem = {
+                        ...payloadData,
+                        createdAt: Date.now()
+                    };
+                    if (currentUser && db) {
+                        const colRef = collection(db, 'artifacts', appId, 'public', 'data', getApplicantCollectionName());
+                        await addDoc(colRef, newItem);
+                    } else {
+                        records.push({ id: 'local-' + Date.now(), ...newItem });
+                        records.sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+                        renderTable();
+                    }
+                    showToast('Catatan reimburse berhasil disimpan!');
+                }
+                resetForm();
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal menyimpan data.', 'error');
+            } finally {
+                saveBtn.disabled = false;
+            }
+        });
+
+        // --- Fungsi Global Edit, Hapus, dan Lightbox Foto ---
+        window.updateRecordDate = async function(id, newDate) {
+            if (!newDate) return;
+            try {
+                if (currentUser && db && !id.startsWith('local-') && !id.startsWith('demo-')) {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', getApplicantCollectionName(), id);
+                    await updateDoc(docRef, { tanggal: newDate });
+                } else {
+                    const idx = records.findIndex(r => r.id === id);
+                    if (idx !== -1) {
+                        records[idx].tanggal = newDate;
+                        records.sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+                        renderTable();
+                    }
+                }
+                showToast('Tanggal berhasil diperbarui!');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal memperbarui tanggal.', 'error');
+            }
+        };
+
+        window.editRecord = function(id) {
+            const item = records.find(r => r.id === id);
+            if (!item) return;
+            editingId = id;
+            inputTanggal.value = item.tanggal || '';
+            inputKodeTransaksi.value = item.kodeTransaksi || '';
+            inputNominal.value = item.nominal || '';
+            inputKeterangan.value = item.keterangan || '';
+            currentImageDataUrl = item.imageDataUrl || null;
+            currentImageBase64 = null;
+
+            if (item.imageDataUrl) {
+                imagePreview.src = item.imageDataUrl;
+                imagePreview.classList.remove('hidden');
+                multiPreviewContainer.classList.add('hidden');
+                uploadPlaceholder.classList.add('hidden');
+                resetImageBtn.classList.remove('hidden');
+            }
+
+            editModeBadge.classList.remove('hidden');
+            formTitle.textContent = 'Edit Catatan Reimburse';
+            saveBtnText.textContent = 'Simpan Perubahan';
+            updateQuickCopyPreview();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.deleteRecord = async function(id) {
+            try {
+                if (currentUser && db && !id.startsWith('local-') && !id.startsWith('demo-')) {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', getApplicantCollectionName(), id));
+                } else {
+                    records = records.filter(r => r.id !== id);
+                    renderTable();
+                }
+                if (editingId === id) resetForm();
+                showToast('Catatan berhasil dihapus.', 'info');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal menghapus data.', 'error');
+            }
+        };
+
+        window.viewImage = function(id) {
+            const idx = records.findIndex(r => r.id === id);
+            const item = records[idx];
+            if (!item || !item.imageDataUrl) return;
+            imageModalImg.src = item.imageDataUrl;
+            imageModalTitle.textContent = `Lampiran #${idx + 1} - ${item.keterangan || 'Struk'}`;
+            imageModalSubtitle.textContent = `${formatTanggalIndo(item.tanggal)} | ${formatRupiah(item.nominal)}`;
+            imageModal.classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        closeImageModal.addEventListener('click', () => imageModal.classList.add('hidden'));
+        imageModal.addEventListener('click', (e) => {
+            if (e.target === imageModal) imageModal.classList.add('hidden');
+        });
+
+        // --- Salin Rekap & Export CSV ---
+        copyRecapBtn.addEventListener('click', () => {
+            if (records.length === 0) {
+                showToast('Belum ada data untuk disalin.', 'info');
+                return;
+            }
+            let total = 0;
+            const lines = records.map((r, i) => {
+                total += Number(r.nominal) || 0;
+                return `${i + 1}. ${formatTanggalIndo(r.tanggal)} | ${formatRupiah(r.nominal)} | ${r.keterangan}`;
+            });
+            lines.push(`\nTOTAL: ${formatRupiah(total)}`);
+            copyToClipboard(lines.join('\n'), 'Rekap reimburse disalin!');
+        });
+
+        exportCsvBtn.addEventListener('click', () => {
+            if (records.length === 0) {
+                showToast('Belum ada data untuk diekspor.', 'info');
+                return;
+            }
+            const header = ['No', 'Tanggal', 'Kode Transaksi', 'Deskripsi', 'Nominal'];
+            const rows = records.map((r, i) => [
+                i + 1,
+                r.tanggal || '',
+                `"${String(r.kodeTransaksi || '').replace(/"/g, '""')}"`,
+                `"${String(r.keterangan || '').replace(/"/g, '""')}"`,
+                Number(r.nominal) || 0
+            ]);
+            const csv = [header.join(','), ...rows.map(row => row.join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Rekap_Reimburse_${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('File CSV berhasil diunduh!');
+        });
+
+        // --- Helper Deteksi Dimensi & Konversi Hitam Putih untuk Word ---
+        function prepareImageForReport(dataUrl) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    const isPortrait = img.naturalHeight > img.naturalWidth;
+                    const widthCm = isPortrait ? 4.6 : 7.5;
+                    const heightCm = isPortrait ? 7.5 : 5;
+
+                    try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.naturalWidth || 400;
+                        canvas.height = img.naturalHeight || 400;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        ctx.filter = 'grayscale(100%) contrast(108%)';
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        const bwDataUrl = canvas.toDataURL('image/png');
+                        resolve({ isPortrait, widthCm, heightCm, bwDataUrl });
+                    } catch (e) {
+                        resolve({ isPortrait, widthCm, heightCm, bwDataUrl: dataUrl });
+                    }
+                };
+                img.onerror = () => resolve({ isPortrait: true, widthCm: 4.6, heightCm: 7.5, bwDataUrl: dataUrl });
+                img.src = dataUrl;
+            });
+        }
+
+        // --- Pratinjau & Cetak Laporan A4 ---
+        async function openPrintPreview(autoPrint = true) {
+            if (records.length === 0) {
+                showToast('Belum ada data. Upload struk atau klik "Muat Data Contoh" terlebih dahulu.', 'info');
+                return;
+            }
+
+            let total = 0;
+            records.forEach(r => total += Number(r.nominal) || 0);
+
+            const now = new Date();
+            printDate.textContent = now.toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric'
+            });
+            const printDateInput = document.getElementById('printDateInput');
+            if (printDateInput) {
+                const isoToday = now.toISOString().slice(0, 10);
+                if (!printDateInput.value) printDateInput.value = isoToday;
+                const updatePrintDateDisplay = () => {
+                    const val = printDateInput.value;
+                    if (!val) return;
+                    const parts = val.split('-');
+                    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                    if (!isNaN(d.getTime())) {
+                        printDate.textContent = d.toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric'
+                        });
+                    }
+                };
+                updatePrintDateDisplay();
+                printDateInput.oninput = updatePrintDateDisplay;
+            }
+            const printHeaderName = document.getElementById('printHeaderName');
+            if (printHeaderName) {
+                printHeaderName.textContent = applicantName.trim() || 'Pemohon';
+            }
+            printCount.textContent = records.length;
+            printTotal.textContent = formatRupiah(total);
+            printTableTotal.textContent = formatRupiah(total);
+            printApplicantName.textContent = applicantName.trim() || 'Pemohon';
+
+            printTableBody.innerHTML = records.map((item, idx) => `
+                <tr>
+                    <td class="border border-slate-300 py-2 px-2.5 text-center font-medium">${idx + 1}</td>
+                    <td class="border border-slate-300 py-2 px-2.5 whitespace-nowrap">${formatTanggalIndo(item.tanggal)}</td>
+                    <td class="border border-slate-300 py-2 px-2.5 font-mono text-[11px] text-slate-600">${escapeHtml(item.kodeTransaksi || '-')}</td>
+                    <td class="border border-slate-300 py-2 px-2.5 font-semibold">${escapeHtml(item.keterangan)}</td>
+                    <td class="border border-slate-300 py-2 px-2.5 text-right font-bold whitespace-nowrap">${formatRupiah(item.nominal)}</td>
+                </tr>
+            `).join('');
+
+            // Hitung Rekap Total per Kode Transaksi
+            const categoryTotals = {};
+            records.forEach(item => {
+                const kat = (item.kodeTransaksi || 'Lainnya').trim() || 'Lainnya';
+                if (!categoryTotals[kat]) {
+                    categoryTotals[kat] = { count: 0, total: 0 };
+                }
+                categoryTotals[kat].count += 1;
+                categoryTotals[kat].total += Number(item.nominal) || 0;
+            });
+
+            const printCategorySummaryBody = document.getElementById('printCategorySummaryBody');
+            if (printCategorySummaryBody) {
+                printCategorySummaryBody.innerHTML = Object.entries(categoryTotals)
+                    .sort((a, b) => b[1].total - a[1].total)
+                    .map(([kat, info]) => `
+                        <tr>
+                            <td class="border border-slate-300 py-1.5 px-2.5 font-medium text-slate-800">${escapeHtml(kat)}</td>
+                            <td class="border border-slate-300 py-1.5 px-2.5 text-center text-slate-600">${info.count} transaksi</td>
+                            <td class="border border-slate-300 py-1.5 px-2.5 text-right font-bold text-emerald-700 whitespace-nowrap">${formatRupiah(info.total)}</td>
+                        </tr>
+                    `).join('');
+            }
+
+            const withImages = records
+                .map((item, idx) => ({ item, num: idx + 1 }))
+                .filter(entry => !!entry.item.imageDataUrl);
+
+            if (withImages.length > 0) {
+                printAttachmentsSection.classList.remove('hidden');
+                const preparedList = await Promise.all(
+                    withImages.map(async (entry) => ({
+                        ...entry,
+                        meta: await prepareImageForReport(entry.item.imageDataUrl)
+                    }))
+                );
+                preparedList.sort((a, b) => (a.meta.isPortrait === b.meta.isPortrait) ? (a.num - b.num) : (a.meta.isPortrait ? -1 : 1));
+                printAttachmentsGrid.innerHTML = preparedList.map(({ num, meta }) => `
+                    <div class="print-avoid-break relative bg-white border border-slate-300 inline-flex items-center justify-center p-1">
+                        <span class="absolute top-1 left-1 z-10 bg-black/75 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">#${num}</span>
+                        <img src="${meta.bwDataUrl}" alt="Lampiran #${num}" class="block" style="max-width: ${meta.widthCm}cm; max-height: ${meta.heightCm}cm; width: auto; height: auto; object-fit: contain;">
+                    </div>
+                `).join('');
+            } else {
+                printAttachmentsSection.classList.add('hidden');
+                printAttachmentsGrid.innerHTML = '';
+            }
+
+            printPreviewModal.classList.remove('hidden');
+            document.body.classList.add('overflow-hidden');
+            lucide.createIcons();
+
+            if (autoPrint) {
+                setTimeout(() => {
+                    triggerPrintBtn.click();
+                }, 400);
+            }
+        }
+
+        function closePrintPreview() {
+            printPreviewModal.classList.add('hidden');
+            document.body.classList.remove('overflow-hidden');
+        }
+
+        openPrintBtn.addEventListener('click', () => openPrintPreview(false));
+        openPrintHeaderBtn.addEventListener('click', () => openPrintPreview(false));
+        closePrintModalBtn.addEventListener('click', closePrintPreview);
+
+        // --- Save langsung ke PDF sesuai persis tampilan Pratinjau (#printArea) ---
+        savePdfBtn.addEventListener('click', async () => {
+            if (records.length === 0) {
+                showToast('Belum ada data untuk disimpan ke PDF.', 'info');
+                return;
+            }
+            const printAreaEl = document.getElementById('printArea');
+            const originalHtml = savePdfBtn.innerHTML;
+            savePdfBtn.disabled = true;
+            savePdfBtn.innerHTML = `<span class="inline-block w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>Membuat PDF...</span>`;
+
+            const prevBoxShadow = printAreaEl.style.boxShadow;
+            const prevBorder = printAreaEl.style.border;
+            const prevBorderRadius = printAreaEl.style.borderRadius;
+            printAreaEl.style.boxShadow = 'none';
+            printAreaEl.style.border = 'none';
+            printAreaEl.style.borderRadius = '0';
+
+            try {
+                const imgs = Array.from(printAreaEl.querySelectorAll('img'));
+                await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; })));
+
+                printPreviewModal.scrollTop = 0;
+                window.scrollTo(0, 0);
+
+                const opt = {
+                    margin: [8, 8, 8, 8],
+                    filename: `Laporan_Reimburse_${new Date().toISOString().slice(0, 10)}.pdf`,
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: {
+                        scale: 2,
+                        useCORS: true,
+                        backgroundColor: '#ffffff',
+                        logging: false,
+                        scrollX: 0,
+                        scrollY: 0
+                    },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                    pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+                };
+
+                await html2pdf().set(opt).from(printAreaEl).save();
+                showToast('File PDF berhasil disimpan sesuai pratinjau!');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal menyimpan PDF. Gunakan tombol Print -> Save as PDF.', 'error');
+            } finally {
+                printAreaEl.style.boxShadow = prevBoxShadow;
+                printAreaEl.style.border = prevBorder;
+                printAreaEl.style.borderRadius = prevBorderRadius;
+                savePdfBtn.disabled = false;
+                savePdfBtn.innerHTML = originalHtml;
+                lucide.createIcons();
+            }
+        });
+
+        saveWordBtn.addEventListener('click', async () => {
+            if (records.length === 0) {
+                showToast('Belum ada data untuk disimpan ke Word.', 'info');
+                return;
+            }
+            const originalHtml = saveWordBtn.innerHTML;
+            saveWordBtn.disabled = true;
+            saveWordBtn.innerHTML = `<span class="inline-block w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>Membuat Word...</span>`;
+
+            try {
+                let total = 0;
+                records.forEach(r => total += Number(r.nominal) || 0);
+                const nowStr = (document.getElementById('printDate')?.textContent || new Date().toLocaleDateString('id-ID', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                }));
+                const signerName = escapeHtml(applicantName.trim() || 'Pemohon');
+
+                const rowsHtml = records.map((item, idx) => `
+                    <tr>
+                        <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${idx + 1}</td>
+                        <td style="border:1px solid #cbd5e1; padding:6px; white-space:nowrap;">${formatTanggalIndo(item.tanggal)}</td>
+                        <td style="border:1px solid #cbd5e1; padding:6px; font-family:monospace; font-size:9pt;">${escapeHtml(item.kodeTransaksi || '-')}</td>
+                        <td style="border:1px solid #cbd5e1; padding:6px;"><b>${escapeHtml(item.keterangan)}</b></td>
+                        <td style="border:1px solid #cbd5e1; padding:6px; text-align:right; white-space:nowrap;"><b>${formatRupiah(item.nominal)}</b></td>
+                    </tr>
+                `).join('');
+
+                // Hitung Rekap per Kode Transaksi untuk Word
+                const catTotalsWord = {};
+                records.forEach(item => {
+                    const kat = (item.kodeTransaksi || 'Lainnya').trim() || 'Lainnya';
+                    if (!catTotalsWord[kat]) catTotalsWord[kat] = { count: 0, total: 0 };
+                    catTotalsWord[kat].count += 1;
+                    catTotalsWord[kat].total += Number(item.nominal) || 0;
+                });
+                const catRowsWordHtml = Object.entries(catTotalsWord)
+                    .sort((a, b) => b[1].total - a[1].total)
+                    .map(([kat, info]) => `
+                        <tr>
+                            <td style="border:1px solid #cbd5e1; padding:5px 6px;">${escapeHtml(kat)}</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px 6px; text-align:center;">${info.count} transaksi</td>
+                            <td style="border:1px solid #cbd5e1; padding:5px 6px; text-align:right; font-weight:bold; color:#047857;">${formatRupiah(info.total)}</td>
+                        </tr>
+                    `).join('');
+
+                const withImages = records
+                    .map((item, idx) => ({ item, num: idx + 1 }))
+                    .filter(entry => !!entry.item.imageDataUrl);
+
+                let attachmentsHtml = '';
+                if (withImages.length > 0) {
+                    const preparedList = await Promise.all(
+                        withImages.map(async (entry) => ({
+                            ...entry,
+                            meta: await prepareImageForReport(entry.item.imageDataUrl)
+                        }))
+                    );
+                    preparedList.sort((a, b) => (a.meta.isPortrait === b.meta.isPortrait) ? (a.num - b.num) : (a.meta.isPortrait ? -1 : 1));
+
+                    const imgBlocks = preparedList.map(({ num, meta }) => `
+                        <span style="display:inline-block; margin:4px; border:1px solid #cbd5e1; padding:3px; vertical-align:top; text-align:center;">
+                            <div style="font-size:8pt; font-weight:bold; color:#0f172a; margin-bottom:2px;">#${num} (${meta.isPortrait ? 'Portrait' : 'Landscape'})</div>
+                            <img src="${meta.bwDataUrl}" style="max-width:${meta.widthCm}cm; max-height:${meta.heightCm}cm; width:auto; height:auto;" alt="Lampiran #${num}">
+                        </span>
+                    `).join('');
+
+                    attachmentsHtml = `
+                        <br clear="all" style="page-break-before:always;">
+                        <h3 style="font-size:11pt; text-transform:uppercase; color:#334155; margin-bottom:8px;">B. Lampiran Bukti Struk</h3>
+                        <div>${imgBlocks}</div>
+                    `;
+                }
+
+                const wordHtml = `
+                    <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                          xmlns:w="urn:schemas-microsoft-com:office:word"
+                          xmlns="http://www.w3.org/TR/REC-html40">
+                    <head>
+                        <meta charset="utf-8">
+                        <title>Laporan Reimburse</title>
+                        <style>
+                            body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10pt; }
+                            table { border-collapse: collapse; width: 100%; }
+                            th { background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 6px; font-size: 9.5pt; }
+                            @page { size: A4 portrait; margin: 1.5cm; }
+                        </style>
+                    </head>
+                    <body>
+                        <div style="border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:14px;">
+                            <h1 style="margin:2px 0; font-size:18pt; color:#0f172a;">LAPORAN REIMBURSE</h1>
+                            <div style="font-size:9.5pt; color:#475569;">Nama : <b>${signerName}</b></div>
+                            <div style="font-size:9.5pt; color:#475569;">Tanggal Pengajuan : <b>${nowStr}</b> &nbsp;|&nbsp; Total Transaksi: <b>${records.length}</b> &nbsp;|&nbsp; Total Pengajuan: <b style="color:#047857;">${formatRupiah(total)}</b></div>
+                        </div>
+
+                        <h3 style="font-size:11pt; text-transform:uppercase; color:#334155; margin-bottom:6px;">A. Ringkasan Transaksi</h3>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width:32px; text-align:center;">No</th>
+                                    <th style="width:90px; text-align:left;">Tanggal</th>
+                                    <th style="width:105px; text-align:left;">Kode Transaksi</th>
+                                    <th style="text-align:left;">Deskripsi</th>
+                                    <th style="width:110px; text-align:right;">Nominal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rowsHtml}
+                            </tbody>
+                            <tfoot>
+                                <tr style="background-color:#f8fafc;">
+                                    <td colspan="4" style="border:1px solid #cbd5e1; padding:6px; text-align:right; font-weight:bold;">TOTAL KESELURUHAN</td>
+                                    <td style="border:1px solid #cbd5e1; padding:6px; text-align:right; font-weight:bold; color:#047857;">${formatRupiah(total)}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+
+                        <h3 style="font-size:10pt; text-transform:uppercase; color:#334155; margin-top:16px; margin-bottom:6px;">Rekap per Kode Transaksi</h3>
+                        <table style="width:65%; border-collapse:collapse;">
+                            <thead>
+                                <tr>
+                                    <th style="text-align:left; border:1px solid #cbd5e1; padding:5px 6px; background:#f1f5f9;">Kode Transaksi</th>
+                                    <th style="width:95px; text-align:center; border:1px solid #cbd5e1; padding:5px 6px; background:#f1f5f9;">Jumlah</th>
+                                    <th style="width:120px; text-align:right; border:1px solid #cbd5e1; padding:5px 6px; background:#f1f5f9;">Total Nominal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${catRowsWordHtml}
+                            </tbody>
+                        </table>
+
+                        <table style="margin-top:40px; width:100%; border:none;">
+                            <tr>
+                                <td style="border:none; width:60%;"></td>
+                                <td style="border:none; text-align:center; width:40%; padding-top:10px;">
+                                    <div>Diajukan oleh,</div>
+                                    <br><br><br><br>
+                                    <div style="border-bottom:1px solid #64748b; width:160px; margin:0 auto;"></div>
+                                    <div style="font-weight:bold; margin-top:4px;">${signerName}</div>
+                                </td>
+                            </tr>
+                        </table>
+
+                        ${attachmentsHtml}
+                    </body>
+                    </html>
+                `;
+
+                const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `Laporan_Reimburse_${new Date().toISOString().slice(0, 10)}.doc`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+
+                showToast('File Word (.doc) berhasil diunduh!');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal membuat file Word.', 'error');
+            } finally {
+                saveWordBtn.disabled = false;
+                saveWordBtn.innerHTML = originalHtml;
+                lucide.createIcons();
+            }
+        });
+
+        triggerPrintBtn.addEventListener('click', () => {
+            const hadOverflowHidden = document.body.classList.contains('overflow-hidden');
+            if (hadOverflowHidden) document.body.classList.remove('overflow-hidden');
+
+            try {
+                window.focus();
+                window.print();
+            } catch (err) {
+                const printContent = document.getElementById('printArea').innerHTML;
+                const printWin = window.open('', '_blank', 'width=900,height=700');
+                if (printWin) {
+                    printWin.document.write(`
+                        <!DOCTYPE html>
+                        <html lang="id">
+                        <head>
+                            <meta charset="UTF-8">
+                            <title>Laporan Reimburse A4</title>
+                            <script src="https://cdn.tailwindcss.com"><\/script>
+                            <style>
+                                @page { size: A4 portrait; margin: 12mm; }
+                                body { font-family: Inter, sans-serif; color: #0f172a; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                                .print-page-break { page-break-before: always; break-before: page; }
+                                .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
+                                .receipt-bw { filter: grayscale(100%) contrast(108%); }
+                            </style>
+                        </head>
+                        <body class="p-4">
+                            ${printContent}
+                            <script>
+                                window.onload = () => setTimeout(() => { window.print(); }, 400);
+                            <\/script>
+                        </body>
+                        </html>
+                    `);
+                    printWin.document.close();
+                } else {
+                    showToast('Browser memblokir jendela cetak. Izinkan pop-up atau gunakan Ctrl+P / Cmd+P.', 'error');
+                }
+            } finally {
+                if (hadOverflowHidden) {
+                    setTimeout(() => document.body.classList.add('overflow-hidden'), 500);
+                }
+            }
+        });
+
+        // --- Pengaturan API Key Modal ---
+        openApiModalBtn.addEventListener('click', () => {
+            apiKeyInput.value = apiKey;
+            apiModal.classList.remove('hidden');
+            lucide.createIcons();
+        });
+        closeApiModalBtn.addEventListener('click', () => apiModal.classList.add('hidden'));
+        apiModal.addEventListener('click', (e) => {
+            if (e.target === apiModal) apiModal.classList.add('hidden');
+        });
+        saveApiKeyBtn.addEventListener('click', () => {
+            apiKey = apiKeyInput.value.trim();
+            if (apiKey) {
+                localStorage.setItem(API_KEY_STORAGE, apiKey);
+                showToast('Gemini API Key berhasil disimpan!');
+            } else {
+                localStorage.removeItem(API_KEY_STORAGE);
+                showToast('API Key dikosongkan.', 'info');
+            }
+            apiModal.classList.add('hidden');
+        });
+        clearApiKeyBtn.addEventListener('click', () => {
+            apiKey = '';
+            apiKeyInput.value = '';
+            localStorage.removeItem(API_KEY_STORAGE);
+            showToast('API Key dihapus.', 'info');
+        });
+
+        // Inisialisasi ikon, nama pemohon & Firebase saat halaman siap
+        lucide.createIcons();
+        initApplicantName();
+        initFirebase();
+    </script>
+</body>
+</html>
